@@ -121,10 +121,18 @@ export class LeadService {
         });
 
         // Support rotating between multiple message variants separated by ---VARIANT---
-        // When variants are used, send the chosen variant as a single multi-line WhatsApp bubble
+        // or sending ALL messages sequentially when separated by ---ALL---
         let singleBubbleTexts: string[] | undefined;
+        let followUpTexts: string[] | undefined;
         let finalText = renderedText;
-        if (renderedText.includes('---VARIANT---')) {
+        if (renderedText.includes('---ALL---')) {
+          const parts = renderedText.split('---ALL---').map(v => v.trim()).filter(Boolean);
+          if (parts.length > 0) {
+            followUpTexts = parts;
+            finalText = parts[0];
+            singleBubbleTexts = parts;
+          }
+        } else if (renderedText.includes('---VARIANT---')) {
           const variants = renderedText.split('---VARIANT---').map(v => v.trim()).filter(Boolean);
           if (variants.length > 0) {
             const rowNum = Number(lead.customData?.SheetRow || 0);
@@ -181,7 +189,8 @@ export class LeadService {
               phone: lead.phone,
               videoUrl: primaryAsset.blobUrl,
               mimeType: primaryAsset.mimeType || 'image/jpeg',
-              caption: finalText,
+              caption: followUpTexts ? '' : finalText,
+              followUpTexts,
               videoIndex: 0,
               remainingVideos: videoAssetsList.slice(1),
               websiteText: campaign.websiteText || undefined,

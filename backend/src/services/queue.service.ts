@@ -548,6 +548,7 @@ export class QueueService {
             caption: nextVideo.caption || '',
             videoIndex: nextIndex,
             remainingVideos: nextRemaining,
+            followUpTexts: job.payload.followUpTexts,
             websiteText: job.payload.websiteText,
             documentAsset,
             locationText: job.payload.locationText,
@@ -556,7 +557,36 @@ export class QueueService {
           runAt: nextVideoRunAt,
         });
       } else {
-        // All sample videos have completed!
+        // All sample videos/images have completed!
+        const followUpTexts = Array.isArray(job.payload.followUpTexts)
+          ? (job.payload.followUpTexts as string[]).map(t => String(t || '').trim()).filter(Boolean)
+          : [];
+        for (const msgText of followUpTexts) {
+          if (!this.isMockStore) {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+          }
+          const msgRes = await this.unipile.sendTextMessage({
+            recipientPhone: phone,
+            text: msgText,
+          });
+          if (!this.isMockStore && leadId) {
+            try {
+              await db.insert(messages).values({
+                id: uuidv4(),
+                leadId,
+                campaignId,
+                unipileMessageId: msgRes.messageId,
+                direction: 'outbound',
+                type: 'text',
+                content: msgText,
+                deliveryStatus: 'sent',
+              });
+            } catch (dbErr) {
+              console.warn('DB recording follow-up text warning:', dbErr);
+            }
+          }
+        }
+
         const websiteText = typeof job.payload.websiteText === 'string' ? job.payload.websiteText.trim() : undefined;
         const locationText = typeof job.payload.locationText === 'string' ? job.payload.locationText.trim() : undefined;
 
