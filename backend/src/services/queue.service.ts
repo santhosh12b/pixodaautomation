@@ -458,10 +458,13 @@ export class QueueService {
     } else if (job.type === 'send_video') {
       const videoUrl = String(job.payload.videoUrl || '');
       const caption = String(job.payload.caption || '');
+      const payloadMime = String(job.payload.mimeType || '');
+      const isImage = payloadMime.startsWith('image/') || /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(videoUrl);
+      const effectiveMime = isImage ? (payloadMime || 'image/jpeg') : 'video/mp4';
 
-      // If an introductory caption was configured for this video (e.g. "Pls find these sample we did for other brands"),
-      // deliver it FIRST as a separate text message so it appears above the video, rather than inside the video caption bubble.
-      if (caption && caption.trim()) {
+      // For videos: deliver introductory caption FIRST as a separate text message.
+      // For images: embed caption directly in the image bubble for 1 clean WhatsApp message.
+      if (!isImage && caption && caption.trim()) {
         const textRes = await this.unipile.sendTextMessage({
           recipientPhone: phone,
           text: caption.trim(),
@@ -489,12 +492,11 @@ export class QueueService {
         }
       }
 
-      // Deliver video cleanly without embedded caption
       const response = await this.unipile.sendMediaMessage({
         recipientPhone: phone,
         mediaUrl: videoUrl,
-        caption: '',
-        mimeType: 'video/mp4',
+        caption: isImage ? caption.trim() : '',
+        mimeType: effectiveMime,
       });
 
       if (!this.isMockStore && leadId) {
@@ -505,13 +507,17 @@ export class QueueService {
             campaignId,
             unipileMessageId: response.messageId,
             direction: 'outbound',
-            type: 'video',
-            content: '',
+            type: isImage ? 'image' : 'video',
+            content: isImage ? caption.trim() : '',
             mediaUrl: videoUrl,
             deliveryStatus: 'sent',
           });
+
+          await db.update(leads)
+            .set({ status: 'contacted', updatedAt: new Date() })
+            .where(eq(leads.id, leadId));
         } catch (dbErr) {
-          console.warn('DB recording video message warning:', dbErr);
+          console.warn('DB recording media message warning:', dbErr);
         }
       }
 

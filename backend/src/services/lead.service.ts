@@ -162,23 +162,52 @@ export class LeadService {
           delaySeconds: campaign.documentDelaySeconds,
         } : undefined;
 
-        await queueService.enqueue({
-          idempotencyKey: `lead_${lead.id}_text_${campaign.id}`,
-          type: 'send_text',
-          leadId: lead.id,
-          campaignId: campaign.id,
-          payload: {
-            phone: lead.phone,
-            text: finalText,
-            texts: singleBubbleTexts,
-            videoAssets: videoAssetsList,
-            videoAsset: videoAssetsList[0] || undefined,
-            videoCaption: campaign.videoCaption || undefined,
-            websiteText: campaign.websiteText || undefined,
-            documentAsset,
-            locationText: campaign.locationText || undefined,
-          },
-        });
+        // If the primary media asset is an image (e.g. promotional flyer), send image + rotated text together as 1 bubble
+        const primaryAsset = campaign.videoAssets?.[0] || campaign.videoAsset;
+        const primaryIsImage = Boolean(
+          primaryAsset && (
+            primaryAsset.mimeType?.startsWith('image/') ||
+            /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(primaryAsset.blobUrl)
+          )
+        );
+
+        if (primaryIsImage && primaryAsset) {
+          await queueService.enqueue({
+            idempotencyKey: `lead_${lead.id}_image_${campaign.id}`,
+            type: 'send_video',
+            leadId: lead.id,
+            campaignId: campaign.id,
+            payload: {
+              phone: lead.phone,
+              videoUrl: primaryAsset.blobUrl,
+              mimeType: primaryAsset.mimeType || 'image/jpeg',
+              caption: finalText,
+              videoIndex: 0,
+              remainingVideos: videoAssetsList.slice(1),
+              websiteText: campaign.websiteText || undefined,
+              documentAsset,
+              locationText: campaign.locationText || undefined,
+            },
+          });
+        } else {
+          await queueService.enqueue({
+            idempotencyKey: `lead_${lead.id}_text_${campaign.id}`,
+            type: 'send_text',
+            leadId: lead.id,
+            campaignId: campaign.id,
+            payload: {
+              phone: lead.phone,
+              text: finalText,
+              texts: singleBubbleTexts,
+              videoAssets: videoAssetsList,
+              videoAsset: videoAssetsList[0] || undefined,
+              videoCaption: campaign.videoCaption || undefined,
+              websiteText: campaign.websiteText || undefined,
+              documentAsset,
+              locationText: campaign.locationText || undefined,
+            },
+          });
+        }
       }
 
       ingested.push(lead);
