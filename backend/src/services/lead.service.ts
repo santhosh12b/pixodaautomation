@@ -120,6 +120,20 @@ export class LeadService {
           customData: lead.customData,
         });
 
+        // Support rotating between multiple message variants separated by ---VARIANT---
+        // When variants are used, send the chosen variant as a single multi-line WhatsApp bubble
+        let singleBubbleTexts: string[] | undefined;
+        let finalText = renderedText;
+        if (renderedText.includes('---VARIANT---')) {
+          const variants = renderedText.split('---VARIANT---').map(v => v.trim()).filter(Boolean);
+          if (variants.length > 0) {
+            const rowNum = Number(lead.customData?.SheetRow || 0);
+            const idx = rowNum > 0 ? (rowNum - 2) % variants.length : Math.floor(Math.random() * variants.length);
+            finalText = variants[Math.abs(idx) % variants.length];
+            singleBubbleTexts = [finalText];
+          }
+        }
+
         // Resolve sequence of video assets
         const videoAssetsList: Array<{ url: string; caption?: string; delaySeconds?: number }> = [];
         if (campaign.videoAssets && campaign.videoAssets.length > 0) {
@@ -155,7 +169,8 @@ export class LeadService {
           campaignId: campaign.id,
           payload: {
             phone: lead.phone,
-            text: renderedText,
+            text: finalText,
+            texts: singleBubbleTexts,
             videoAssets: videoAssetsList,
             videoAsset: videoAssetsList[0] || undefined,
             videoCaption: campaign.videoCaption || undefined,
